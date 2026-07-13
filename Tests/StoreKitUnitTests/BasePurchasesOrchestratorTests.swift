@@ -35,7 +35,7 @@ class BasePurchasesOrchestratorTests: StoreKitConfigTestCase {
     var mockSimulatedStorePurchaseHandler: MockSimulatedStorePurchaseHandler!
     var backend: MockBackend!
     var offerings: MockOfferingsAPI!
-    var currentUserProvider: MockCurrentUserProvider!
+    var currentUserProvider: CurrentUserProvider!
     var transactionsManager: MockTransactionsManager!
     var notificationCenter: MockNotificationCenter!
     var deviceCache: MockDeviceCache!
@@ -185,7 +185,7 @@ class BasePurchasesOrchestratorTests: StoreKitConfigTestCase {
                                                   systemInfo: self.systemInfo)
 
         self.attribution = Attribution(subscriberAttributesManager: self.subscriberAttributesManager,
-                                       currentUserProvider: MockCurrentUserProvider(mockAppUserID: Self.mockUserID),
+                                       currentUserProvider: self.currentUserProvider,
                                        attributionPoster: attributionPoster,
                                        systemInfo: self.systemInfo)
     }

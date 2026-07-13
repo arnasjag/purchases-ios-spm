@@ -55,6 +55,20 @@ class PurchasesRestoreTests: BasePurchasesTests {
         expect(self.backend.postReceiptDataCalled).to(beTrue())
     }
 
+    func testRestorePurchasesPostsReceiptOnceWithMyAppAndAutoSyncPurchasesDisabled() {
+        self.systemInfo = MockSystemInfo(
+            finishTransactions: false,
+            storeKitVersion: self.storeKitVersion,
+            dangerousSettings: DangerousSettings(autoSyncPurchases: false)
+        )
+        Purchases.clearSingleton()
+        self.initializePurchasesInstance(appUserId: nil)
+
+        self.purchases.restorePurchases()
+
+        expect(self.backend.postReceiptDataCallCount) == 1
+    }
+
     func testRestoringPurchasesPostsIfReceiptEmptyAndCustomerInfoNotLoaded() {
         self.mockTransactionsManager.stubbedCustomerHasTransactionsCompletionParameter = false
 

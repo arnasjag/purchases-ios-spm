@@ -701,7 +701,8 @@ public typealias StartPurchaseBlock = (@escaping PurchaseCompletedBlock) -> Void
             attribution: subscriberAttributes,
             currentUserProvider: identityManager,
             operationDispatcher: operationDispatcher,
-            transactionPoster: transactionPoster
+            transactionPoster: transactionPoster,
+            autoSyncPurchases: systemInfo.dangerousSettings.autoSyncPurchases
         )
 
         self.init(appUserID: appUserID,
@@ -830,7 +831,9 @@ public typealias StartPurchaseBlock = (@escaping PurchaseCompletedBlock) -> Void
         Logger.verbose(Strings.configure.purchases_init(self, paymentQueueWrapper))
 
         #if os(iOS) || targetEnvironment(macCatalyst) || os(macOS)
-        if #available(iOS 16.4, macOS 14.4, *), systemInfo.storeKitVersion.isStoreKit2EnabledAndAvailable {
+        if #available(iOS 16.4, macOS 14.4, *),
+           systemInfo.storeKitVersion.isStoreKit2EnabledAndAvailable,
+           systemInfo.dangerousSettings.autoSyncPurchases {
             purchasesOrchestrator.setSK2PurchaseIntentListener(StoreKit2PurchaseIntentListener())
         }
         #endif
@@ -856,13 +859,10 @@ public typealias StartPurchaseBlock = (@escaping PurchaseCompletedBlock) -> Void
 
         if self.systemInfo.dangerousSettings.autoSyncPurchases {
             self.paymentQueueWrapper.sk1Wrapper?.delegate = purchasesOrchestrator
+            self.paymentQueueWrapper.sk2Wrapper?.delegate = purchasesOrchestrator
         } else {
             Logger.warn(Strings.configure.autoSyncPurchasesDisabled)
         }
-
-        /// If SK1 is not enabled, `PaymentQueueWrapper` needs to handle transactions
-        /// for promotional offers to work.
-        self.paymentQueueWrapper.sk2Wrapper?.delegate = purchasesOrchestrator
 
         self.subscribeToAppStateNotifications()
 

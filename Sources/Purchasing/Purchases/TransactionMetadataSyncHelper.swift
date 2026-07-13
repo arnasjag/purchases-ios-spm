@@ -24,6 +24,7 @@ final class TransactionMetadataSyncHelper {
     private let currentUserProvider: CurrentUserProvider
     private let operationDispatcher: OperationDispatcher
     private let transactionPoster: TransactionPosterType
+    private let autoSyncPurchases: Bool
 
     let isSyncing: Atomic<Bool> = .init(false)
 
@@ -34,19 +35,23 @@ final class TransactionMetadataSyncHelper {
         attribution: Attribution,
         currentUserProvider: CurrentUserProvider,
         operationDispatcher: OperationDispatcher,
-        transactionPoster: TransactionPosterType
+        transactionPoster: TransactionPosterType,
+        autoSyncPurchases: Bool
     ) {
         self.customerInfoManager = customerInfoManager
         self.attribution = attribution
         self.currentUserProvider = currentUserProvider
         self.operationDispatcher = operationDispatcher
         self.transactionPoster = transactionPoster
+        self.autoSyncPurchases = autoSyncPurchases
     }
 
     /// Posts any remaining cached transaction metadata that wasn't synced during normal transaction processing.
     /// This handles edge cases where a transaction is not returned by the store anymore but we still have
     /// metadata cached for it.
     func syncIfNeeded(allowSharingAppStoreAccount: Bool) {
+        guard self.autoSyncPurchases else { return }
+
         #if DEBUG
         let delay: JitterableDelay = ProcessInfo.isRunningRevenueCatTests ? .none : .default
         #else
@@ -60,6 +65,8 @@ final class TransactionMetadataSyncHelper {
     }
 
     func performSync(allowSharingAppStoreAccount: Bool) async {
+        guard self.autoSyncPurchases else { return }
+
         guard self.isSyncing.getAndSet(true) == false else {
             Logger.debug(Strings.purchase.cached_transaction_metadata_sync_already_in_progress)
             return

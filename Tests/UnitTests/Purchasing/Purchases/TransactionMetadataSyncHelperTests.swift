@@ -83,12 +83,17 @@ class TransactionMetadataSyncHelperTests: TestCase {
             systemInfo: self.systemInfo
         )
 
-        self.helper = TransactionMetadataSyncHelper(
+        self.helper = self.makeHelper(autoSyncPurchases: true)
+    }
+
+    private func makeHelper(autoSyncPurchases: Bool) -> TransactionMetadataSyncHelper {
+        return TransactionMetadataSyncHelper(
             customerInfoManager: self.customerInfoManager,
             attribution: self.attribution,
             currentUserProvider: self.currentUserProvider,
             operationDispatcher: self.operationDispatcher,
-            transactionPoster: self.transactionPoster
+            transactionPoster: self.transactionPoster,
+            autoSyncPurchases: autoSyncPurchases
         )
     }
 
@@ -98,6 +103,28 @@ class TransactionMetadataSyncHelperTests: TestCase {
         self.helper.syncIfNeeded(allowSharingAppStoreAccount: false)
 
         expect(self.operationDispatcher.invokedDispatchOnWorkerThread) == true
+    }
+
+    func testSyncIfNeededDoesNotScheduleOrPostWhenAutoSyncPurchasesIsDisabled() {
+        self.helper = self.makeHelper(autoSyncPurchases: false)
+
+        self.helper.syncIfNeeded(allowSharingAppStoreAccount: false)
+
+        expect(self.operationDispatcher.invokedDispatchOnWorkerThread) == false
+        expect(self.transactionPoster.invokedPostRemainingCachedTransactionMetadata.value) == false
+        expect(self.transactionPoster.invokedPostRemainingCachedTransactionMetadataCount.value) == 0
+        expect(self.helper.isSyncing.value) == false
+    }
+
+    func testPerformSyncDoesNotPostWhenAutoSyncPurchasesIsDisabled() async {
+        self.helper = self.makeHelper(autoSyncPurchases: false)
+
+        await self.helper.performSync(allowSharingAppStoreAccount: false)
+
+        expect(self.operationDispatcher.invokedDispatchOnWorkerThread) == false
+        expect(self.transactionPoster.invokedPostRemainingCachedTransactionMetadata.value) == false
+        expect(self.transactionPoster.invokedPostRemainingCachedTransactionMetadataCount.value) == 0
+        expect(self.helper.isSyncing.value) == false
     }
 
     func testSyncIfNeededCallsTransactionPoster() async {

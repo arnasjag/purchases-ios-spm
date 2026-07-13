@@ -70,6 +70,36 @@ class PurchasesOrchestratorSK2Tests: BasePurchasesOrchestratorTests, PurchasesOr
         expect(self.backend.invokedPostReceiptDataParameters?.postReceiptSource.initiationSource) == .purchase
     }
 
+    func testExplicitPurchasePostsReceiptOnceWithMyAppAndAutoSyncPurchasesDisabled() async throws {
+        self.systemInfo = MockSystemInfo(
+            finishTransactions: false,
+            storeKitVersion: .storeKit2,
+            dangerousSettings: DangerousSettings(autoSyncPurchases: false)
+        )
+        self.setUpAttribution()
+        self.setUpOrchestrator()
+        self.setUpStoreKit2Listener()
+        self.backend.stubbedPostReceiptResult = .success(self.mockCustomerInfo)
+
+        let transaction = try await self.createTransaction(finished: true)
+        let product = try await self.fetchSk2Product()
+        self.mockStoreKit2TransactionListener?.mockTransaction = .init(transaction.sk2Transaction)
+        self.mockStoreKit2TransactionListener?.mockJWSToken = transaction.jwsRepresentation!
+
+        _ = try await self.orchestrator.purchase(
+            sk2Product: product,
+            package: nil,
+            promotionalOffer: nil,
+            winBackOffer: nil,
+            introductoryOfferEligibilityJWS: nil,
+            billingPlanType: nil,
+            promotionalOfferOptions: nil
+        )
+
+        expect(self.backend.invokedPostReceiptDataCount) == 1
+        expect(self.mockStoreKit2TransactionListener?.invokedHandleCount) == 1
+    }
+
     func testPurchaseReturnsCorrectValues() async throws {
         backend.stubbedPostReceiptResult = .success(mockCustomerInfo)
         let mockTransaction = try await self.simulateAnyPurchase()
@@ -1918,6 +1948,33 @@ class PurchasesOrchestratorSK2Tests: BasePurchasesOrchestratorTests, PurchasesOr
         expect(self.backend.invokedPostReceiptDataParameters?.postReceiptSource.initiationSource) == .queue
     }
 
+    func testExplicitRecordPurchasePostsReceiptOnceWhenAutoSyncPurchasesIsDisabled() async throws {
+        self.systemInfo = MockSystemInfo(
+            finishTransactions: false,
+            storeKitVersion: .storeKit2,
+            dangerousSettings: DangerousSettings(autoSyncPurchases: false)
+        )
+        self.setUpAttribution()
+        self.setUpOrchestrator()
+        self.setUpStoreKit2Listener()
+        self.backend.stubbedPostReceiptResult = .success(self.mockCustomerInfo)
+
+        let product = try await self.fetchSk2Product()
+        let purchaseResult = try await product.purchase()
+        guard case let .success(verificationResult) = purchaseResult,
+              case let .verified(sk2Transaction) = verificationResult else {
+            fail("Expected verified transaction")
+            return
+        }
+        self.mockStoreKit2TransactionListener?.mockTransaction = .init(sk2Transaction)
+        self.mockStoreKit2TransactionListener?.mockJWSToken = verificationResult.jwsRepresentation
+
+        _ = try await self.orchestrator.handleRecordPurchase(purchaseResult)
+
+        expect(self.backend.invokedPostReceiptDataCount) == 1
+        expect(self.mockStoreKit2TransactionListener?.invokedHandleCount) == 1
+    }
+
     func testHandleRecordPurchaseUserCancelledReturnsNil() async throws {
         self.setUpSystemInfo(finishTransactions: false) // Observer mode
         self.setUpOrchestrator()
@@ -1968,6 +2025,69 @@ class PurchasesOrchestratorSK2Tests: BasePurchasesOrchestratorTests, PurchasesOr
         expect(transactionListener.invokedListenForTransactionsCount) == 1
     }
 
+    func testAutoSyncDisabledDoesNotSetDelegateOrListenForSK2Transactions() async throws {
+        self.systemInfo = MockSystemInfo(
+            finishTransactions: false,
+            storeKitVersion: .storeKit2,
+            dangerousSettings: DangerousSettings(autoSyncPurchases: false)
+        )
+        let transactionListener = MockStoreKit2TransactionListener()
+        let observerModePurchaseDetector = MockStoreKit2ObserverModePurchaseDetector()
+
+        self.setUpOrchestrator(
+            storeKit2TransactionListener: transactionListener,
+            storeKit2StorefrontListener: StoreKit2StorefrontListener(delegate: nil, userDefaults: nil),
+            storeKit2ObserverModePurchaseDetector: observerModePurchaseDetector
+        )
+
+        expect(transactionListener.invokedDelegateSetter) == false
+        expect(transactionListener.invokedDelegateSetterCount) == 0
+        expect(transactionListener.invokedListenForTransactions) == false
+        expect(transactionListener.invokedListenForTransactionsCount) == 0
+        await expect(transactionListener.invokedDelegateSetterCount).toAlways(equal(0))
+        await expect(transactionListener.invokedListenForTransactionsCount).toAlways(equal(0))
+    }
+
+    func testAutoSyncDisabledDoesNotRunObserverModeForegroundScan() async throws {
+        self.systemInfo = MockSystemInfo(
+            finishTransactions: false,
+            storeKitVersion: .storeKit2,
+            dangerousSettings: DangerousSettings(autoSyncPurchases: false)
+        )
+        let transactionListener = MockStoreKit2TransactionListener()
+        let observerModePurchaseDetector = MockStoreKit2ObserverModePurchaseDetector()
+        self.setUpOrchestrator(
+            storeKit2TransactionListener: transactionListener,
+            storeKit2StorefrontListener: StoreKit2StorefrontListener(delegate: nil, userDefaults: nil),
+            storeKit2ObserverModePurchaseDetector: observerModePurchaseDetector
+        )
+
+        self.orchestrator.handleApplicationDidBecomeActive()
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        let scanCalled = await observerModePurchaseDetector.detectUnobservedTransactionsCalled
+        let scanCount = await observerModePurchaseDetector.detectUnobservedTransactionsCalledCount
+        expect(scanCalled) == false
+        expect(scanCount) == 0
+    }
+
+    func testAutoSyncEnabledRunsObserverModeForegroundScan() async throws {
+        self.systemInfo = MockSystemInfo(finishTransactions: false, storeKitVersion: .storeKit2)
+        let transactionListener = MockStoreKit2TransactionListener()
+        let observerModePurchaseDetector = MockStoreKit2ObserverModePurchaseDetector()
+        self.setUpOrchestrator(
+            storeKit2TransactionListener: transactionListener,
+            storeKit2StorefrontListener: StoreKit2StorefrontListener(delegate: nil, userDefaults: nil),
+            storeKit2ObserverModePurchaseDetector: observerModePurchaseDetector
+        )
+
+        self.orchestrator.handleApplicationDidBecomeActive()
+
+        try await asyncWait(description: "Observer-mode foreground scan") {
+            await observerModePurchaseDetector.detectUnobservedTransactionsCalledCount == 1
+        }
+    }
+
     func testSK2DoesNotListenForSK2TransactionsInSimulatedStore() throws {
         self.systemInfo.stubbedApiKeyValidationResult = .simulatedStore
 
@@ -2009,6 +2129,54 @@ class PurchasesOrchestratorSK2Tests: BasePurchasesOrchestratorTests, PurchasesOr
     func testSyncPurchasesPostsReceipt() async throws {
         let transaction = try await createTransaction(finished: true)
         try await verifySyncPurchases(transaction: transaction)
+    }
+
+    func testExplicitSyncPurchasesPostsReceiptOnceWhenAutoSyncPurchasesIsDisabled() async throws {
+        self.systemInfo = MockSystemInfo(
+            finishTransactions: false,
+            storeKitVersion: .storeKit2,
+            dangerousSettings: DangerousSettings(autoSyncPurchases: false)
+        )
+        self.setUpAttribution()
+        self.setUpOrchestrator()
+        self.setUpStoreKit2Listener()
+
+        let transaction = try await self.createTransaction(finished: true)
+        try await self.verifySyncPurchases(transaction: transaction)
+
+        expect(self.backend.invokedPostReceiptDataCount) == 1
+    }
+
+    func testExplicitConfiguredUserOverridesCachedUserForTransactionPosting() async throws {
+        let cachedPriorUserID = "cached-prior-user"
+        let desiredGuestUserID = "9038F600-4E37-42B2-9601-BC46279E632C"
+        self.systemInfo = MockSystemInfo(
+            finishTransactions: false,
+            storeKitVersion: .storeKit2,
+            dangerousSettings: DangerousSettings(autoSyncPurchases: false)
+        )
+        self.deviceCache.cache(appUserID: cachedPriorUserID)
+        let identityManager = IdentityManager(
+            deviceCache: self.deviceCache,
+            systemInfo: self.systemInfo,
+            backend: self.backend,
+            customerInfoManager: self.customerInfoManager,
+            attributeSyncing: MockAttributeSyncing(),
+            workflowsCache: nil,
+            appUserID: desiredGuestUserID
+        )
+        self.currentUserProvider = identityManager
+        self.setUpAttribution()
+        self.setUpOrchestrator()
+        self.setUpStoreKit2Listener()
+
+        let transaction = try await self.createTransaction(finished: true)
+        try await self.verifySyncPurchases(transaction: transaction)
+
+        expect(identityManager.currentAppUserID) == desiredGuestUserID
+        expect(self.backend.invokedPostReceiptDataCount) == 1
+        expect(self.backend.invokedPostReceiptDataParameters?.appUserID) == desiredGuestUserID
+        expect(self.backend.invokedPostReceiptDataParameters?.appUserID) != cachedPriorUserID
     }
 
     func testSyncPurchasesPostsReceiptWithNonConsumableTransaction() async throws {
@@ -2607,6 +2775,30 @@ class PurchasesOrchestratorSK2Tests: BasePurchasesOrchestratorTests, PurchasesOr
         expect(purchaseIntentListener.listenForPurchaseIntentsCalled).to(beFalse())
         expect(purchaseIntentListener.lastProvidedDelegate).to(beNil())
         expect(purchaseIntentListener.setDelegateCalled).to(beFalse())
+    }
+
+    @available(iOS 16.4, macOS 14.4, *)
+    func testSetSK2PurchaseIntentListenerDoesNothingWhenAutoSyncPurchasesIsDisabled() async {
+        let transactionListener = MockStoreKit2TransactionListener()
+        let observerModePurchaseDetector = MockStoreKit2ObserverModePurchaseDetector()
+        self.systemInfo = MockSystemInfo(
+            finishTransactions: false,
+            storeKitVersion: .storeKit2,
+            dangerousSettings: DangerousSettings(autoSyncPurchases: false)
+        )
+        self.setUpOrchestrator(
+            storeKit2TransactionListener: transactionListener,
+            storeKit2StorefrontListener: StoreKit2StorefrontListener(delegate: nil, userDefaults: nil),
+            storeKit2ObserverModePurchaseDetector: observerModePurchaseDetector
+        )
+        let purchaseIntentListener = MockStoreKit2PurchaseIntentListener()
+
+        self.orchestrator.setSK2PurchaseIntentListener(purchaseIntentListener)
+
+        await expect(purchaseIntentListener.listenForPurchaseIntentsCalled).toAlways(beFalse())
+        await expect(purchaseIntentListener.setDelegateCalled).toAlways(beFalse())
+        expect(purchaseIntentListener.lastProvidedDelegate).to(beNil())
+        expect(self.orchestrator._storeKit2PurchaseIntentListener).to(beNil())
     }
 
     @available(iOS 16.4, macOS 14.4, *)

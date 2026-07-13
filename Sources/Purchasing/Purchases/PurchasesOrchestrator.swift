@@ -208,8 +208,10 @@ final class PurchasesOrchestrator {
         }
         #endif
 
-        Task {
-            await setSK2DelegateAndStartListening()
+        if systemInfo.dangerousSettings.autoSyncPurchases {
+            Task {
+                await setSK2DelegateAndStartListening()
+            }
         }
 
         Task {
@@ -1077,7 +1079,8 @@ final class PurchasesOrchestrator {
     ) {
         // We can't inject StoreKit2PurchaseIntentListener in the constructor since
         // it has different availability requirements than the constructor.
-        guard !self.systemInfo.isSimulatedStoreAPIKey else { return }
+        guard self.systemInfo.dangerousSettings.autoSyncPurchases,
+              !self.systemInfo.isSimulatedStoreAPIKey else { return }
 
         if systemInfo.storeKitVersion == .storeKit2 {
             self._storeKit2PurchaseIntentListener = storeKit2PurchaseIntentListener
@@ -2340,7 +2343,8 @@ extension PurchasesOrchestrator {
     private func setSK2DelegateAndStartListening() async {
         // The Simulated Store ("Test Store") never produces StoreKit transactions, so there's no
         // delegate to notify and no point observing `StoreKit.Transaction.updates`.
-        guard !self.systemInfo.isSimulatedStoreAPIKey else { return }
+        guard self.systemInfo.dangerousSettings.autoSyncPurchases,
+              !self.systemInfo.isSimulatedStoreAPIKey else { return }
 
         await storeKit2TransactionListener.set(delegate: self)
 
@@ -2349,16 +2353,6 @@ extension PurchasesOrchestrator {
         }
     }
 
-    @available(iOS 16.4, macOS 14.4, *)
-    @available(tvOS, unavailable)
-    @available(watchOS, unavailable)
-    @available(visionOS, unavailable)
-    private func setSK2PurchaseIntentDelegateAndStartListening() async {
-        await storeKit2TransactionListener.set(delegate: self)
-        if systemInfo.storeKitVersion == .storeKit2 {
-            await storeKit2TransactionListener.listenForTransactions()
-        }
-    }
 }
 
 // MARK: - Win-Back Offer Fetching
@@ -2382,7 +2376,8 @@ extension PurchasesOrchestrator {
 // MARK: - Application Lifecycle
 extension PurchasesOrchestrator {
     func handleApplicationDidBecomeActive() {
-        if #available(iOS 15.0, macOS 12.0, tvOS 15.0, watchOS 8.0, *),
+        if self.systemInfo.dangerousSettings.autoSyncPurchases,
+           #available(iOS 15.0, macOS 12.0, tvOS 15.0, watchOS 8.0, *),
            self.observerMode && self.systemInfo.storeKitVersion == .storeKit2 {
             Task(priority: .utility) {
                 await self.storeKit2ObserverModePurchaseDetector?.detectUnobservedTransactions(delegate: self)

@@ -230,7 +230,8 @@ class PurchasesSubscriberAttributesTests: TestCase {
             attribution: attribution,
             currentUserProvider: mockIdentityManager,
             operationDispatcher: mockOperationDispatcher,
-            transactionPoster: self.transactionPoster
+            transactionPoster: self.transactionPoster,
+            autoSyncPurchases: systemInfo.dangerousSettings.autoSyncPurchases
         )
         purchases = Purchases(appUserID: mockIdentityManager.currentAppUserID,
                               requestFetcher: mockRequestFetcher,

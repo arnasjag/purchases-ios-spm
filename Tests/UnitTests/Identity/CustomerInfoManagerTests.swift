@@ -196,12 +196,57 @@ class CustomerInfoManagerTests: BaseCustomerInfoManagerTests {
         expect(self.mockBackend.invokedGetSubscriberDataParameters?.isAppBackgrounded) == false
     }
 
+    func testFetchCurrentDoesNotPostSingleUnfinishedTransactionWhenAutoSyncPurchasesIsDisabled() async throws {
+        try await self.verifyFetchCurrentDoesNotPostUnfinishedTransactions(count: 1)
+    }
+
+    func testFetchCurrentDoesNotPostMultipleUnfinishedTransactionsWhenAutoSyncPurchasesIsDisabled() async throws {
+        try await self.verifyFetchCurrentDoesNotPostUnfinishedTransactions(count: 3)
+    }
+
     func testFetchAndCacheCustomerInfoPassesBackendErrors() throws {
         let mockError: BackendError = .missingAppUserID()
         mockBackend.stubbedGetCustomerInfoResult = .failure(mockError)
 
         let receivedError = try self.fetchAndCacheCustomerInfo(isAppBackground: false).error
         expect(receivedError) == mockError
+    }
+
+    private func verifyFetchCurrentDoesNotPostUnfinishedTransactions(count: Int) async throws {
+        let systemInfo = MockSystemInfo(
+            finishTransactions: false,
+            dangerousSettings: DangerousSettings(autoSyncPurchases: false)
+        )
+        let deviceCache = MockDeviceCache(systemInfo: systemInfo)
+        let transactionFetcher = MockStoreKit2TransactionFetcher()
+        transactionFetcher.stubbedUnfinishedTransactions = (0..<count).map { _ in
+            StoreTransaction(sk1Transaction: MockTransaction())
+        }
+        let transactionPoster = MockTransactionPoster()
+        let backend = MockBackend()
+        backend.stubbedGetCustomerInfoResult = .success(self.mockCustomerInfo)
+        let manager = CustomerInfoManager(
+            offlineEntitlementsManager: self.mockOfflineEntitlementsManager,
+            operationDispatcher: self.mockOperationDispatcher,
+            deviceCache: deviceCache,
+            backend: backend,
+            transactionFetcher: transactionFetcher,
+            transactionPoster: transactionPoster,
+            systemInfo: systemInfo
+        )
+
+        let customerInfo = try await manager.customerInfo(
+            appUserID: Self.appUserID,
+            fetchPolicy: .fetchCurrent
+        )
+
+        expect(customerInfo) === self.mockCustomerInfo
+        expect(backend.invokedGetSubscriberDataCount) == 1
+        expect(transactionFetcher.invokedUnfinishedVerifiedTransactionsCount.value) == 0
+        expect(transactionPoster.invokedHandlePurchasedTransactionCount.value) == 0
+        await expect {
+            transactionPoster.invokedHandlePurchasedTransactionCount.value
+        }.toAlways(equal(0))
     }
 
     func testFetchAndCacheCustomerInfoClearsCustomerInfoTimestampIfBackendError() throws {

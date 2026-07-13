@@ -404,6 +404,19 @@ class PurchasesConfiguringTests: BasePurchasesTests {
         expect(self.storeKit1Wrapper.delegate) === self.purchasesOrchestrator
     }
 
+    func testDoesNotSetStoreKit1WrapperDelegateWhenAutoSyncPurchasesIsDisabled() {
+        self.systemInfo = MockSystemInfo(
+            finishTransactions: false,
+            storeKitVersion: .storeKit1,
+            dangerousSettings: DangerousSettings(autoSyncPurchases: false)
+        )
+
+        self.setupPurchases()
+
+        expect(self.storeKit1Wrapper.delegate).to(beNil())
+        self.logger.verifyMessageWasLogged(Strings.configure.autoSyncPurchasesDisabled, level: .warn)
+    }
+
     func testSetsSelfAsStoreKit1WrapperDelegateForSK1() {
         let configurationBuilder = Configuration.Builder(withAPIKey: "")
             .with(storeKitVersion: .storeKit1)
@@ -440,6 +453,20 @@ class PurchasesConfiguringTests: BasePurchasesTests {
         self.setupPurchases()
 
         expect(self.mockPaymentQueueWrapper.delegate) === self.purchasesOrchestrator
+    }
+
+    func testDoesNotSetPaymentQueueWrapperDelegateWhenAutoSyncPurchasesIsDisabled() throws {
+        try AvailabilityChecks.iOS16APIAvailableOrSkipTest()
+
+        self.systemInfo = MockSystemInfo(
+            finishTransactions: false,
+            storeKitVersion: .storeKit2,
+            dangerousSettings: DangerousSettings(autoSyncPurchases: false)
+        )
+
+        self.setupPurchases()
+
+        expect(self.mockPaymentQueueWrapper.delegate).to(beNil())
     }
 
     // MARK: - Custom Entitlement Computation
@@ -615,6 +642,18 @@ class PurchasesConfiguringTests: BasePurchasesTests {
             expect(self.purchasesOrchestrator._storeKit2PurchaseIntentListener).to(beNil())
         }
         #endif
+    }
+
+    func testDoesntSetPurchasesOrchestratorStoreKit2PurchaseIntentListenerWhenAutoSyncPurchasesIsDisabled() async {
+        self.systemInfo = MockSystemInfo(
+            finishTransactions: false,
+            storeKitVersion: .storeKit2,
+            dangerousSettings: DangerousSettings(autoSyncPurchases: false)
+        )
+
+        self.setupPurchases()
+
+        await expect(self.purchasesOrchestrator._storeKit2PurchaseIntentListener).toAlways(beNil())
     }
 
     func testNoCustomerInfoFetchInUIPreviewModeOnDidBecomeActive() async {

@@ -138,7 +138,7 @@ class PurchasesSyncPurchasesTests: BasePurchasesTests {
         expect(receivedError).to(matchError(error.asPurchasesError))
     }
 
-    func testSyncPurchasesPostsTheReceiptIfAutoSyncPurchasesSettingIsOff() {
+    func testSyncPurchasesPostsReceiptOnceWithMyAppAndAutoSyncPurchasesDisabled() {
         self.systemInfo = MockSystemInfo(platformInfo: nil,
                                          finishTransactions: false,
                                          storeKitVersion: self.storeKitVersion,
@@ -148,7 +148,7 @@ class PurchasesSyncPurchasesTests: BasePurchasesTests {
         self.initializePurchasesInstance(appUserId: nil)
 
         self.purchases.syncPurchases(completion: nil)
-        expect(self.backend.postReceiptDataCalled).to(beTrue())
+        expect(self.backend.postReceiptDataCallCount) == 1
     }
 
     @available(iOS 14.0, macOS 14.0, tvOS 14.0, watchOS 7.0, *)

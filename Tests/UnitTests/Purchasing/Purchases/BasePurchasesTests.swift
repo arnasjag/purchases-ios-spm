@@ -319,7 +319,8 @@ class BasePurchasesTests: TestCase {
             attribution: self.attribution,
             currentUserProvider: self.identityManager,
             operationDispatcher: self.mockOperationDispatcher,
-            transactionPoster: self.transactionPoster
+            transactionPoster: self.transactionPoster,
+            autoSyncPurchases: self.systemInfo.dangerousSettings.autoSyncPurchases
         )
         self.transactionMetadataSyncHelper = transactionMetadataSyncHelper
 
